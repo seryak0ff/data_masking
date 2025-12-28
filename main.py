@@ -1,12 +1,17 @@
+"""
+Демонстрация работы библиотеки маскирования данных.
+"""
+
 from dotenv import load_dotenv
 import csv
 import os
-from data_masking import (
-    mask_employee_phone, 
-    mask_employee_email,
+from data_masking_core import (
+    PhoneNumberMasker,
+    EmailMasker,
+    NameMasker,
     PhoneMaskingStrategy,
     EmailMaskingStrategy,
-    EmailMasker
+    NameMaskingStrategy,
 )
 from cryptography.fernet import Fernet
 
@@ -16,77 +21,99 @@ def load_employees(file_path: str) -> list[dict]:
     if not os.path.exists(file_path):
         raise FileNotFoundError("Файл с персональными данными не найден!")
 
-    with open(file_path, encoding='utf-8-sig') as file:  # используем utf-8-sig для корректной обработки BOM
+    with open(file_path, encoding='utf-8-sig') as file:
         reader = csv.DictReader(file)
         return list(reader)
+
 
 if __name__ == '__main__':
     load_dotenv() # активируем .env
 
     # Использование (путь из переменных окружения)
-    employees = load_employees(os.getenv('EMPLOYEES_CSV_PATH'))
+    employees = load_employees(os.getenv('EMPLOYEES_CSV_PATH', 'secure_data/employees.csv'))
     
-    # Демонстрация различных стратегий маскирования
+    print("=" * 60)
+    print("ДЕМОНСТРАЦИЯ МАСКИРОВАНИЯ ДАННЫХ")
+    print("=" * 60)
+    
+    # Демонстрация маскирования телефонов
+    print("\n1. МАСКИРОВАНИЕ ТЕЛЕФОННЫХ НОМЕРОВ")
+    print("-" * 60)
+    
     strategies = [
         (PhoneMaskingStrategy.FIRST_LAST, "Первые и последние цифры"),
         (PhoneMaskingStrategy.FIRST_THREE, "Первые три цифры"),
         (PhoneMaskingStrategy.LAST_THREE, "Последние три цифры"),
-        (PhoneMaskingStrategy.ALTERNATING, "Чередование цифр")
+        (PhoneMaskingStrategy.ALTERNATING, "Чередование цифр"),
+        (PhoneMaskingStrategy.SYNTHETIC, "Синтетический номер"),
     ]
     
     for strategy, description in strategies:
         print(f"\n{description}:")
-        print("-" * 50)
-        for employee in employees:
-            masked_employee = mask_employee_phone(employee, strategy=strategy)
-            print(f"ФИО: {masked_employee['full_name']}")
-            print(f"Телефон: {masked_employee['phone']}")
-            print(f"Email: {masked_employee['email']}")
-            print("-" * 50)
+        masker = PhoneNumberMasker(strategy=strategy)
+        for employee in employees[:3]:  # Показываем первые 3
+            masked_phone = masker.mask(employee['phone'])
+            print(f"  {employee['phone']} -> {masked_phone}")
     
     # Демонстрация маскирования email
-    print("\nМаскирование email адресов:")
-    print("-" * 50)
+    print("\n\n2. МАСКИРОВАНИЕ EMAIL АДРЕСОВ")
+    print("-" * 60)
     
-    # Создаем ключ для шифрования
+    # Обратимое шифрование
     encryption_key = Fernet.generate_key()
-    
-    # Создаем маскировщик с обратимым шифрованием
     email_masker = EmailMasker(
         strategy=EmailMaskingStrategy.REVERSIBLE,
         key=encryption_key
     )
     
-    for employee in employees:
-        # Маскируем email используя тот же ключ
-        masked_employee = mask_employee_email(
-            employee,
-            strategy=EmailMaskingStrategy.REVERSIBLE,
-            key=encryption_key
-        )
-        print(f"\nФИО: {masked_employee['full_name']}")
-        print(f"Email (замаскированный): {masked_employee['email']}")
-        
-        # Демонстрируем восстановление
-        try:
-            original_email = email_masker.unmask(masked_employee['email'])
-            print(f"Email (восстановленный): {original_email}")
-        except Exception as e:
-            print(f"Ошибка восстановления: {e}")
-        print("-" * 50)
+    print("\nОбратимое шифрование:")
+    for employee in employees[:3]:
+        masked_email = email_masker.mask(employee['email'])
+        original_email = email_masker.unmask(masked_email)
+        print(f"  {employee['email']} -> {masked_email[:50]}...")
+        print(f"    Восстановлено: {original_email}")
     
-    # Демонстрация других стратегий маскирования email
-    strategies = [
-        (EmailMaskingStrategy.DOMAIN_VISIBLE, "Видимый домен"),
-        (EmailMaskingStrategy.USERNAME_VISIBLE, "Видимое имя пользователя")
-    ]
+    # Синтетическая генерация
+    print("\nСинтетическая генерация:")
+    synthetic_email_masker = EmailMasker(strategy=EmailMaskingStrategy.SYNTHETIC)
+    for employee in employees[:3]:
+        masked_email = synthetic_email_masker.mask(employee['email'])
+        print(f"  {employee['email']} -> {masked_email}")
     
-    for strategy, description in strategies:
-        print(f"\n{description}:")
-        print("-" * 50)
-        for employee in employees:
-            masked_employee = mask_employee_email(employee, strategy=strategy)
-            print(f"ФИО: {masked_employee['full_name']}")
-            print(f"Email: {masked_employee['email']}")
-            print("-" * 50)
+    # Демонстрация маскирования ФИО
+    print("\n\n3. МАСКИРОВАНИЕ ФИО")
+    print("-" * 60)
     
+    # Синтетическая генерация
+    print("\nСинтетическая генерация:")
+    name_masker = NameMasker(strategy=NameMaskingStrategy.SYNTHETIC)
+    for employee in employees[:3]:
+        masked_name = name_masker.mask(employee['full_name'])
+        original_name = name_masker.unmask(masked_name)
+        print(f"  {employee['full_name']} -> {masked_name}")
+        print(f"    Восстановлено: {original_name}")
+    
+    # Только инициалы
+    print("\nТолько инициалы:")
+    initials_masker = NameMasker(strategy=NameMaskingStrategy.INITIALS_ONLY)
+    for employee in employees[:3]:
+        masked_name = initials_masker.mask(employee['full_name'])
+        print(f"  {employee['full_name']} -> {masked_name}")
+    
+    # Полное маскирование всех данных
+    print("\n\n4. ПОЛНОЕ МАСКИРОВАНИЕ ВСЕХ ДАННЫХ (СИНТЕТИЧЕСКИЕ)")
+    print("-" * 60)
+    
+    name_masker = NameMasker(strategy=NameMaskingStrategy.SYNTHETIC)
+    phone_masker = PhoneNumberMasker(strategy=PhoneMaskingStrategy.SYNTHETIC)
+    email_masker = EmailMasker(strategy=EmailMaskingStrategy.SYNTHETIC)
+    
+    print("\nИсходные данные -> Замаскированные данные:")
+    for employee in employees[:3]:
+        print(f"\n  ФИО: {employee['full_name']} -> {name_masker.mask(employee['full_name'])}")
+        print(f"  Телефон: {employee['phone']} -> {phone_masker.mask(employee['phone'])}")
+        print(f"  Email: {employee['email']} -> {email_masker.mask(employee['email'])}")
+    
+    print("\n" + "=" * 60)
+    print("ДЕМОНСТРАЦИЯ ЗАВЕРШЕНА")
+    print("=" * 60)

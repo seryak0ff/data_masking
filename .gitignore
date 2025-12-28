@@ -11,6 +11,7 @@ env/
 .env
 
 # IDE
+.cursor/
 .vscode/
 .idea/
 *.swp
@@ -23,5 +24,15 @@ logs/
 .pytest_cache/
 .coverage
 htmlcov/
+
+# Python package build
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Data files
+secure_data/*.csv
+secure_data/*.db
 
 desktop.ini
