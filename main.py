@@ -13,6 +13,7 @@ from data_masking_core import (
     EmailMaskingStrategy,
     NameMaskingStrategy,
 )
+from data_masking_core.generation import CoordinatedGenerator
 from cryptography.fernet import Fernet
 
 
@@ -100,19 +101,26 @@ if __name__ == '__main__':
         masked_name = initials_masker.mask(employee['full_name'])
         print(f"  {employee['full_name']} -> {masked_name}")
     
-    # Полное маскирование всех данных
-    print("\n\n4. ПОЛНОЕ МАСКИРОВАНИЕ ВСЕХ ДАННЫХ (СИНТЕТИЧЕСКИЕ)")
+    # Полное маскирование всех данных с консистентностью
+    print("\n\n4. ПОЛНОЕ МАСКИРОВАНИЕ ВСЕХ ДАННЫХ (СИНТЕТИЧЕСКИЕ С КОНСИСТЕНТНОСТЬЮ)")
     print("-" * 60)
     
-    name_masker = NameMasker(strategy=NameMaskingStrategy.SYNTHETIC)
-    phone_masker = PhoneNumberMasker(strategy=PhoneMaskingStrategy.SYNTHETIC)
-    email_masker = EmailMasker(strategy=EmailMaskingStrategy.SYNTHETIC)
+    # Используем координированный генератор для консистентности ФИО ↔ Email
+    coordinated_gen = CoordinatedGenerator()
     
     print("\nИсходные данные -> Замаскированные данные:")
+    print("(Обратите внимание: если в email есть фамилия, она соответствует синтетической фамилии)")
     for employee in employees[:3]:
-        print(f"\n  ФИО: {employee['full_name']} -> {name_masker.mask(employee['full_name'])}")
-        print(f"  Телефон: {employee['phone']} -> {phone_masker.mask(employee['phone'])}")
-        print(f"  Email: {employee['email']} -> {email_masker.mask(employee['email'])}")
+        # Сначала генерируем ФИО (создаёт маппинг фамилии)
+        synthetic_name = coordinated_gen.generate_name(employee['full_name'])
+        # Затем генерируем email с учётом ФИО
+        synthetic_email = coordinated_gen.generate_email(employee['email'], original_name=employee['full_name'])
+        # Генерируем телефон
+        synthetic_phone = coordinated_gen.generate_phone(employee['phone'])
+        
+        print(f"\n  ФИО: {employee['full_name']} -> {synthetic_name}")
+        print(f"  Телефон: {employee['phone']} -> {synthetic_phone}")
+        print(f"  Email: {employee['email']} -> {synthetic_email}")
     
     print("\n" + "=" * 60)
     print("ДЕМОНСТРАЦИЯ ЗАВЕРШЕНА")
