@@ -16,6 +16,12 @@ from .masking.strategies import (
 from .masking.phone import PhoneNumberMasker
 from .masking.email import EmailMasker
 from .masking.name import NameMasker
+from .storage import (
+    MappingStorage,
+    JSONMappingStorage,
+    SQLiteMappingStorage,
+)
+from .encryption import FPE
 
 __all__ = [
     "DataMasker",
@@ -25,5 +31,9 @@ __all__ = [
     "PhoneNumberMasker",
     "EmailMasker",
     "NameMasker",
+    "MappingStorage",
+    "JSONMappingStorage",
+    "SQLiteMappingStorage",
+    "FPE",
 ]
 

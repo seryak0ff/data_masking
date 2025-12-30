@@ -19,6 +19,7 @@ class EmailMaskingStrategy(Enum):
     DOMAIN_VISIBLE = "domain_visible"  # Видимый домен
     USERNAME_VISIBLE = "username_visible"  # Видимое имя пользователя
     SYNTHETIC = "synthetic"  # Генерация синтетического email
+    FPE = "fpe"  # Format-Preserving Encryption
     CUSTOM = "custom"  # Пользовательская маска
 
 

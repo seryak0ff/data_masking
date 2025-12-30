@@ -2,22 +2,49 @@
 
 import hashlib
 from abc import ABC, abstractmethod
-from typing import Dict, Optional
+from typing import Dict, Optional, Union
+
+from ..storage.base import MappingStorage
+from ..storage.json_storage import JSONMappingStorage
 
 
 class BaseGenerator(ABC):
     """Базовый класс для детерминированной генерации синтетических данных."""
     
-    def __init__(self, mapping_storage: Optional[Dict[str, str]] = None):
+    def __init__(self, mapping_storage: Optional[Union[MappingStorage, Dict[str, str]]] = None):
         """
         Инициализация генератора.
         
         Args:
-            mapping_storage: Хранилище маппингов оригинал -> синтетический
-                           Если None, используется in-memory словарь
+            mapping_storage: Хранилище маппингов оригинал -> синтетический.
+                           Может быть:
+                           - MappingStorage (постоянное хранилище)
+                           - Dict[str, str] (in-memory словарь для обратной совместимости)
+                           - None (создается in-memory словарь)
         """
-        self.mapping_storage = mapping_storage if mapping_storage is not None else {}
-        self.reverse_mapping = {}  # синтетический -> оригинальный
+        if mapping_storage is None:
+            # Используем in-memory словарь по умолчанию
+            self.mapping_storage = {}
+            self._is_dict_storage = True
+        elif isinstance(mapping_storage, dict):
+            # Обратная совместимость с dict
+            self.mapping_storage = mapping_storage
+            self._is_dict_storage = True
+        elif isinstance(mapping_storage, MappingStorage):
+            # Используем постоянное хранилище
+            self.mapping_storage = mapping_storage
+            self._is_dict_storage = False
+        else:
+            raise TypeError(
+                f"mapping_storage должен быть MappingStorage или Dict, "
+                f"получен {type(mapping_storage)}"
+            )
+        
+        # Для dict хранилища создаем обратный маппинг
+        if self._is_dict_storage:
+            self.reverse_mapping = {v: k for k, v in self.mapping_storage.items()}
+        else:
+            self.reverse_mapping = None
     
     def _generate_deterministic_index(self, value: str, options_count: int) -> int:
         """
@@ -43,13 +70,24 @@ class BaseGenerator(ABC):
         Returns:
             str: Синтетическое значение
         """
-        if original in self.mapping_storage:
-            return self.mapping_storage[original]
-        
-        synthetic = self._generate_synthetic(original)
-        self.mapping_storage[original] = synthetic
-        self.reverse_mapping[synthetic] = original
-        return synthetic
+        if self._is_dict_storage:
+            # Работа с dict хранилищем
+            if original in self.mapping_storage:
+                return self.mapping_storage[original]
+            
+            synthetic = self._generate_synthetic(original)
+            self.mapping_storage[original] = synthetic
+            self.reverse_mapping[synthetic] = original
+            return synthetic
+        else:
+            # Работа с постоянным хранилищем
+            existing = self.mapping_storage.get(original)
+            if existing is not None:
+                return existing
+            
+            synthetic = self._generate_synthetic(original)
+            self.mapping_storage.set(original, synthetic)
+            return synthetic
     
     @abstractmethod
     def _generate_synthetic(self, original: str) -> str:
@@ -86,7 +124,16 @@ class BaseGenerator(ABC):
         Returns:
             str: Оригинальное значение или сообщение об ошибке
         """
-        if synthetic in self.reverse_mapping:
-            return self.reverse_mapping[synthetic]
+        if self._is_dict_storage:
+            # Работа с dict хранилищем
+            if synthetic in self.reverse_mapping:
+                return self.reverse_mapping[synthetic]
+        else:
+            # Работа с постоянным хранилищем
+            if hasattr(self.mapping_storage, 'get_reverse'):
+                original = self.mapping_storage.get_reverse(synthetic)
+                if original is not None:
+                    return original
+        
         return "Восстановление невозможно: маппинг не найден"
 
