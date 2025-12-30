@@ -9,6 +9,7 @@ from cryptography.fernet import Fernet
 from ..base import DataMasker
 from .strategies import EmailMaskingStrategy
 from ..generation.email_generator import EmailGenerator
+from ..encryption.fpe import FPE
 
 
 class EmailMasker(DataMasker):
@@ -17,7 +18,8 @@ class EmailMasker(DataMasker):
     def __init__(self, 
                  strategy: EmailMaskingStrategy = EmailMaskingStrategy.REVERSIBLE,
                  mask_char: str = '*',
-                 key: Optional[bytes] = None):
+                 key: Optional[bytes] = None,
+                 fpe_key: Optional[bytes] = None):
         """
         Инициализация маскировщика email адресов.
         
@@ -25,6 +27,7 @@ class EmailMasker(DataMasker):
             strategy: Стратегия маскирования
             mask_char: Символ для маскирования
             key: Ключ для шифрования (для REVERSIBLE стратегии)
+            fpe_key: Ключ для FPE шифрования (для FPE стратегии)
         """
         self.strategy = strategy
         self.mask_char = mask_char
@@ -36,6 +39,14 @@ class EmailMasker(DataMasker):
                 key = Fernet.generate_key()
             self.fernet = Fernet(key)
             self.key = key
+        
+        # Инициализация FPE для FPE стратегии
+        if strategy == EmailMaskingStrategy.FPE:
+            self.fpe = FPE(key=fpe_key)
+            self.fpe_key = fpe_key
+            # Хранилище для обратного маппинга FPE
+            self.fpe_mapping = {}
+            self.fpe_reverse_mapping = {}
         
         # Инициализация генератора для синтетических данных
         if strategy == EmailMaskingStrategy.SYNTHETIC:
@@ -139,6 +150,67 @@ class EmailMasker(DataMasker):
     def _mask_synthetic(self, email: str) -> str:
         """Генерирует синтетический email."""
         return self.generator.generate(email)
+    
+    def _mask_fpe(self, email: str) -> str:
+        """
+        Маскирует email с использованием Format-Preserving Encryption.
+        Обрабатывает username и domain раздельно.
+        
+        Args:
+            email: Email для маскирования
+            
+        Returns:
+            str: Замаскированный email
+        """
+        # Проверяем, есть ли уже маппинг
+        if email in self.fpe_mapping:
+            return self.fpe_mapping[email]
+        
+        username, domain = email.split('@')
+        
+        # Шифруем username отдельно
+        encrypted_username = self.fpe.encrypt(username)
+        
+        # Разделяем domain на части (например, example.com -> example, com)
+        domain_parts = domain.split('.')
+        if len(domain_parts) >= 2:
+            # Шифруем основную часть домена (example)
+            main_domain = '.'.join(domain_parts[:-1])
+            tld = domain_parts[-1]
+            
+            encrypted_main_domain = self.fpe.encrypt(main_domain)
+            # TLD обычно не шифруем, но можно зашифровать если нужно
+            # Для сохранения формата оставляем TLD как есть или шифруем тоже
+            encrypted_tld = self.fpe.encrypt(tld)
+            
+            encrypted_domain = f"{encrypted_main_domain}.{encrypted_tld}"
+        else:
+            # Если формат нестандартный, шифруем весь domain
+            encrypted_domain = self.fpe.encrypt(domain)
+        
+        encrypted_email = f"{encrypted_username}@{encrypted_domain}"
+        
+        # Сохраняем маппинг для обратимости
+        self.fpe_mapping[email] = encrypted_email
+        self.fpe_reverse_mapping[encrypted_email] = email
+        
+        return encrypted_email
+    
+    def _unmask_fpe(self, masked_email: str) -> str:
+        """
+        Восстанавливает оригинальный email из замаскированного FPE.
+        
+        Args:
+            masked_email: Замаскированный email
+            
+        Returns:
+            str: Оригинальный email
+        """
+        # Используем обратный маппинг
+        if masked_email in self.fpe_reverse_mapping:
+            return self.fpe_reverse_mapping[masked_email]
+        
+        return "Восстановление невозможно: маппинг не найден"
 
     def mask(self, email: str) -> str:
         """
@@ -164,6 +236,8 @@ class EmailMasker(DataMasker):
             return self._mask_username_visible(email)
         elif self.strategy == EmailMaskingStrategy.SYNTHETIC:
             return self._mask_synthetic(email)
+        elif self.strategy == EmailMaskingStrategy.FPE:
+            return self._mask_fpe(email)
         else:
             raise ValueError(f"Неизвестная стратегия маскирования: {self.strategy}")
 
@@ -181,6 +255,8 @@ class EmailMasker(DataMasker):
             return self._unmask_reversible(masked_email)
         elif self.strategy == EmailMaskingStrategy.SYNTHETIC:
             return self.generator.reverse(masked_email)
+        elif self.strategy == EmailMaskingStrategy.FPE:
+            return self._unmask_fpe(masked_email)
         elif self.strategy == EmailMaskingStrategy.DOMAIN_VISIBLE:
             return self._unmask_domain_visible(masked_email)
         elif self.strategy == EmailMaskingStrategy.USERNAME_VISIBLE:

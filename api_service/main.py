@@ -13,6 +13,7 @@ from data_masking_core import (
     EmailMaskingStrategy,
     NameMaskingStrategy,
 )
+from data_masking_core.generation import CoordinatedGenerator
 from cryptography.fernet import Fernet
 
 app = FastAPI(
@@ -54,6 +55,19 @@ class DatabaseMaskRequest(BaseModel):
     """Запрос на маскирование данных из БД."""
     table: str = Field(..., description="Название таблицы")
     columns: Dict[str, Dict[str, str]] = Field(..., description="Конфигурация маскирования столбцов")
+
+
+class SyntheticGenerationRequest(BaseModel):
+    """Запрос на генерацию синтетических данных."""
+    name: str = Field(..., description="ФИО")
+    email: str = Field(..., description="Email")
+    phone: str = Field(..., description="Телефон")
+
+
+class SyntheticGenerationResponse(BaseModel):
+    """Ответ с синтетическими данными."""
+    original: Dict[str, str]
+    synthetic: Dict[str, str]
 
 
 @app.get("/health")
@@ -159,6 +173,41 @@ async def unmask_data(request: UnmaskRequest):
         raise HTTPException(
             status_code=400,
             detail=f"Неизвестная стратегия: {request.strategy}"
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/v1/generate/synthetic", response_model=SyntheticGenerationResponse)
+async def generate_synthetic(request: SyntheticGenerationRequest):
+    """
+    Генерирует синтетические данные с консистентностью.
+    
+    Args:
+        request: Запрос с оригинальными данными
+        
+    Returns:
+        SyntheticGenerationResponse: Синтетические данные
+    """
+    try:
+        generator = CoordinatedGenerator()
+        
+        # Генерируем синтетические данные с консистентностью
+        synthetic_name = generator.generate_name(request.name)
+        synthetic_email = generator.generate_email(request.email, original_name=request.name)
+        synthetic_phone = generator.generate_phone(request.phone)
+        
+        return SyntheticGenerationResponse(
+            original={
+                "name": request.name,
+                "email": request.email,
+                "phone": request.phone
+            },
+            synthetic={
+                "name": synthetic_name,
+                "email": synthetic_email,
+                "phone": synthetic_phone
+            }
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
